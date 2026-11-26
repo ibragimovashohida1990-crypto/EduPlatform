@@ -1,0 +1,55 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Admin = admins/{uid} hujjati bor foydalanuvchi (uni faqat Firebase konsolida qo'lda yaratasiz)
+    function isAdmin() {
+      return request.auth != null &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // Kurslar, darslar, savollar: hamma o'qiydi, faqat admin yozadi
+    match /courses/{id}   { allow read: if true; allow write: if isAdmin(); }
+    match /lessons/{id}   { allow read: if true; allow write: if isAdmin(); }
+    match /questions/{id} { allow read: if true; allow write: if isAdmin(); }
+
+    // Foydalanuvchi profili: o'zi yaratadi/yangilaydi (lekin "disabled" belgisini o'zgartira olmaydi);
+    // o'qiy oladi: o'zi va admin; bloklash/o'chirish: admin
+    match /users/{uid} {
+      allow create: if isOwner(uid) && !('disabled' in request.resource.data);
+      allow update: if (isOwner(uid) &&
+                        request.resource.data.get('disabled', false) == resource.data.get('disabled', false))
+                       || isAdmin();
+      allow read:   if isOwner(uid) || isAdmin();
+      allow delete: if isAdmin();
+
+      // Progress va test natijalari: egasi yozadi/o'qiydi; admin o'qiydi va tozalaydi
+      match /completed/{id} {
+        allow read, write: if isOwner(uid);
+        allow read, delete: if isAdmin();
+      }
+      match /results/{id} {
+        allow read, write: if isOwner(uid);
+        allow read, delete: if isAdmin();
+      }
+      // Daftar — shaxsiy: faqat egasi (admin ko'ra olmaydi)
+      match /notes/{id} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    // Admin statistikasi uchun: barcha "results" larni sanash
+    match /{path=**}/results/{id} {
+      allow read: if isAdmin();
+    }
+
+    // Foydalanuvchi faqat o'zi adminmi-yo'qmi tekshiradi; yozib bo'lmaydi (faqat konsoldan)
+    match /admins/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+  }
+}
